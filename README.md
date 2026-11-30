@@ -7,6 +7,9 @@ logs: graph every channel, find full-throttle pulls, turn a pull into a virtual 
 tune that was in the ECU, and export clean CSVs. Haltech
 Nexus/Elite logs (`.hlgzip` / `.hlg`) are supported today.
 
+This project is heavily inspired by:
+https://github.com/ImMrTea/NSP_Dyno
+
 ## Features
 - **Graphs**: every logged channel in real units (metric or imperial), stacked and linked in time.
 - **Pulls**: finds wide-open-throttle runs that stay in one gear, longest first.
