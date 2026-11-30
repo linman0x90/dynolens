@@ -6,3 +6,5 @@
 *.nexmap
 *.hdef
 *.csv
+# Private design notes, kept locally only
+/MECHANICS.md

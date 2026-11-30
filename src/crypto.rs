@@ -1,4 +1,4 @@
-//! Haltech "HEPS" file encryption (see MECHANICS.md, sections 1 and 2).
+//! Haltech "HEPS" file encryption.
 
 use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
 use md5::{Digest, Md5};

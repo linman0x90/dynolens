@@ -32,10 +32,6 @@ target/release/dynolens            # opens the window
 target/release/dynolens <log>      # opens a log directly
 ```
 
-## How it works
-[MECHANICS.md](MECHANICS.md) documents the file formats, unit conversions, pull rules and dyno maths,
-with where each value comes from.
-
 ## Download
 Windows: grab `dynolens-<version>-windows-x64.zip` from [Releases](https://github.com/linman0x90/dynolens/releases),
 unzip, and run `dynolens.exe` (no installer). Windows may warn that the program is unsigned.

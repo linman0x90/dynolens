@@ -1,4 +1,4 @@
-//! Finding wide-open-throttle pulls that stay in one gear (MECHANICS.md, section 6).
+//! Finding wide-open-throttle pulls that stay in one gear.
 
 use crate::hlg::Log;
 use crate::units::{Converter, UnitSystem};

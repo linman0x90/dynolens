@@ -1,4 +1,4 @@
-//! Reading Haltech .hlgzip / .hlg data logs (see MECHANICS.md, section 3).
+//! Reading Haltech .hlgzip / .hlg data logs.
 
 use crate::crypto;
 use std::io::{Cursor, Read};

@@ -1,5 +1,4 @@
 //! The tune bundled in a log (.nexmap) and the ECU definition (.hdef) that names its settings.
-//! See MECHANICS.md, sections 4 and 5.
 
 use crate::crypto;
 use crate::units::{Converter, UnitSystem};

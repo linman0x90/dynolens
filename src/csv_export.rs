@@ -1,4 +1,4 @@
-//! Export a log as CSV in the layout Haltech NSP writes (MECHANICS.md, section 8).
+//! Export a log as CSV in the layout Haltech NSP writes.
 //! Behaviour follows NSP.dll `B.Be.B(object, DoWorkEventArgs)` "CreateLegacyVersionOfLogFile"
 //! (RVA 0xdae58), with two deliberate differences: ECU-stored logs' group clocks are lined up the way
 //! the viewer does (NSP stops at the first backwards timestamp), and the final sample row is written
@@ -141,7 +141,7 @@ pub fn export(path: &Path, out_path: &Path) -> Result<ExportSummary, String> {
     }
     let header = header.unwrap_or(Header { date: fallback_date(), source: 0, number: 0 });
     let base_first = first_ms.iter().flatten().next().copied().unwrap_or(0);
-    // Per-group clock correction (see MECHANICS.md section 3).
+    // Per-group clock correction (same rule as the log reader).
     let offsets: Vec<i64> = first_ms
         .iter()
         .map(|f| match f {

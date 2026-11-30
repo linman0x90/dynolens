@@ -1,4 +1,4 @@
-//! Virtual dyno: power from how fast the car gains speed (MECHANICS.md, section 7).
+//! Virtual dyno: power from how fast the car gains speed.
 //! Same approach as the NSP_Dyno project: road speed from RPM and gearing, local-linear
 //! (tricube LOESS) smoothing of speed over time to get acceleration, force = mass × accel +
 //! aero drag, power = force × speed, times a dyno-brand factor.
@@ -327,7 +327,7 @@ pub fn calculate(log: &Log, pick: &ChannelPick, pull: &Pull, car: &Vehicle) -> R
     // Window (half-width, seconds). NSP_Dyno uses a local-linear fit over 0.24 + 0.10·s s, which
     // follows the ±10–30 RPM sample noise of 10–20 Hz ECU/PC logs and gives a bumpy curve. A local
     // quadratic fit over a wider window keeps the curve's shape while averaging that noise out
-    // (tuned on a log of a real chassis-dyno run: see MECHANICS.md section 7).
+    // (tuned on a log of a real chassis-dyno run).
     let half = (0.40 + 0.15 * smoothing).max(median_dt * (3.0 + 1.5 * smoothing));
     let telem_half = (median_dt * 2.5).max(half.min(0.12 + smoothing * 0.025));
     let n_eval = clean.len().clamp(50, 160);
