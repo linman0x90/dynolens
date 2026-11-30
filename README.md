@@ -21,6 +21,9 @@ https://github.com/ImMrTea/NSP_Dyno
 - **AI and script friendly**: a built-in MCP server (`dynolens mcp`) and a JSON command line
   (`dynolens call <tool> '<json>'`). See [AI_TOOLS.md](AI_TOOLS.md).
 
+  <img width="1358" height="890" alt="image" src="https://github.com/user-attachments/assets/3c3f2b12-170f-44c1-b98d-e8fb3a7900fa" />
+
+
 ## Build
 Requires Rust (the toolchain version is pinned in `rust-toolchain.toml`).
 ```
