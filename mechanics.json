@@ -1,0 +1,402 @@
+{
+ "version": 1,
+ "values": [
+  {
+   "name": "container magic",
+   "group": "encryption",
+   "value": "HEPS\\0",
+   "source": "NSP.dll A.S..cctor RVA 0x12f9a (field DJ); check A.S.A(byte[]) 0x12e4c"
+  },
+  {
+   "name": "IV",
+   "group": "encryption",
+   "value": "5B1EB801DB0C374653B6C7F3341E0707",
+   "source": "NSP.dll A.S..cctor RVA 0x12f9a (field Dj)"
+  },
+  {
+   "name": "cipher",
+   "group": "encryption",
+   "value": "AES-256-CBC PKCS7",
+   "source": "NSP.dll A.r.A(Stream,string,Stream) RVA 0x12bdc"
+  },
+  {
+   "name": "PBKDF2 salt",
+   "group": "encryption",
+   "value": "35osnfivndufue",
+   "source": "NSP.dll A.r..cctor RVA 0x12d26 (field DI = decoded string bz)"
+  },
+  {
+   "name": "PBKDF2 iterations",
+   "group": "encryption",
+   "value": 1000,
+   "source": "NSP.dll A.r.A RVA 0x12bdc (ldc.i4 1000)"
+  },
+  {
+   "name": "PBKDF2 hash",
+   "group": "encryption",
+   "value": "SHA1",
+   "source": "NSP.dll A.r.A RVA 0x12bdc (HashAlgorithmName.SHA1)"
+  },
+  {
+   "name": "log password",
+   "group": "encryption",
+   "value": "3EEBEB31F9E48875C92EE99475B60585",
+   "source": "NSP.dll A.M.B() RVA 0xf5d0"
+  },
+  {
+   "name": "tune password",
+   "group": "encryption",
+   "value": "F974C0B7F6C02748249C0722B8BCAD10",
+   "source": "NSP.dll A.M.A() RVA 0xf470"
+  },
+  {
+   "name": "definition password",
+   "group": "encryption",
+   "value": "1A07CEECFB4234FEE6F49402715BC0AE",
+   "source": "NSP.dll A.M.a() RVA 0xf520"
+  },
+  {
+   "name": "tune entry",
+   "group": "tune",
+   "value": "_map",
+   "source": "NSP.dll A.R.A(Stream,string,out Stream,string) RVA 0x11d44, called with \"_map\""
+  },
+  {
+   "name": "definition entry",
+   "group": "tune",
+   "value": "structure.xml",
+   "source": "NSP.dll b.bV.A() RVA 0x153654"
+  },
+  {
+   "name": "definitions folder",
+   "group": "tune",
+   "value": "C:\\ProgramData\\Haltech\\Nexus\\Definitions",
+   "source": "installed files"
+  },
+  {
+   "name": "header record length",
+   "group": "log format",
+   "value": 73,
+   "source": "NSP.dll C.Cm.A() RVA 0x18716c (ldc.i4.s 73)"
+  },
+  {
+   "name": "header marker",
+   "group": "log format",
+   "value": "HALTECH1",
+   "source": "NSP.dll C.Cm.A() RVA 0x18716c; checked in a.aC.A RVA 0x6a1f4"
+  },
+  {
+   "name": "channel list record",
+   "group": "log format",
+   "value": 6,
+   "source": "NSP.dll C.Cm.A() RVA 0x18716c"
+  },
+  {
+   "name": "data record",
+   "group": "log format",
+   "value": 7,
+   "source": "NSP.dll C.Cm.B() RVA 0x187df8"
+  },
+  {
+   "name": "definition record",
+   "group": "log format",
+   "value": 9,
+   "source": "NSP.dll C.Cm.A(Stream,List) RVA 0x187aa0"
+  },
+  {
+   "name": "byte order",
+   "group": "log format",
+   "value": "big-endian",
+   "source": "NSP.dll C.Cm.B() RVA 0x187df8"
+  },
+  {
+   "name": "group time alignment",
+   "group": "log format",
+   "value": "each group from its own first sample",
+   "estimated": true
+  },
+  {
+   "name": "invalid raw threshold",
+   "group": "units",
+   "value": -2147483000,
+   "estimated": true
+  },
+  {
+   "name": "Percentage raw per %",
+   "group": "units",
+   "value": 10,
+   "source": "NSP.dll b.bS.C() RVA 0x14651c"
+  },
+  {
+   "name": "Pressure zero (raw)",
+   "group": "units",
+   "value": 1013,
+   "source": "NSP.dll b.bS.D() RVA 0x149b1c"
+  },
+  {
+   "name": "Temperature zero C (raw)",
+   "group": "units",
+   "value": 2731,
+   "source": "NSP.dll b.bS.e() RVA 0x14c1c0"
+  },
+  {
+   "name": "Speed raw per km/h",
+   "group": "units",
+   "value": 10,
+   "source": "NSP.dll b.bS unit table (RVA 0x14b5a8 region)"
+  },
+  {
+   "name": "Lambda raw per 1.0",
+   "group": "units",
+   "value": 1000,
+   "source": "NSP.dll b.bS unit table (RVA 0x14bcf4 region)"
+  },
+  {
+   "name": "WOT throttle threshold",
+   "group": "pulls",
+   "value": 85,
+   "unit": "%",
+   "source": "NSP_Dyno server/parser.js WOT_THRESHOLD"
+  },
+  {
+   "name": "minimum pull length",
+   "group": "pulls",
+   "value": 1.5,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "minimum RPM climb",
+   "group": "pulls",
+   "value": 1200,
+   "unit": "RPM",
+   "source": "NSP_Dyno server/parser.js validateAndAddPull"
+  },
+  {
+   "name": "throttle dip tolerance",
+   "group": "pulls",
+   "value": 0.1,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "single gear",
+   "group": "pulls",
+   "value": true,
+   "source": "person's request"
+  },
+  {
+   "name": "air density",
+   "group": "dyno",
+   "value": 1.18,
+   "unit": "kg/m3",
+   "source": "NSP_Dyno server/dynoMath.js RHO_AIR"
+  },
+  {
+   "name": "Dynojet factor",
+   "group": "dyno",
+   "value": 1.09,
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "Mustang factor",
+   "group": "dyno",
+   "value": 0.95,
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "watts per hp",
+   "group": "dyno",
+   "value": 745.699872,
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "torque constant",
+   "group": "dyno",
+   "value": 5252,
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "RPM grid step",
+   "group": "dyno",
+   "value": 25,
+   "unit": "RPM",
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "tip-in trim window",
+   "group": "dyno",
+   "value": 1.2,
+   "unit": "s",
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "default smoothing",
+   "group": "dyno",
+   "value": 4,
+   "source": "NSP_Dyno server/dynoMath.js (level kept; window formula changed)"
+  },
+  {
+   "name": "peak search band",
+   "group": "dyno",
+   "value": "2200-7800 RPM",
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "gearing from logged speed",
+   "group": "dyno",
+   "value": true,
+   "estimated": true
+  },
+  {
+   "name": "default car weight",
+   "group": "dyno",
+   "value": 2900,
+   "unit": "lb",
+   "estimated": true
+  },
+  {
+   "name": "default occupant weight",
+   "group": "dyno",
+   "value": 170,
+   "unit": "lb",
+   "source": "NSP_Dyno server/cars.json"
+  },
+  {
+   "name": "default drag coefficient",
+   "group": "dyno",
+   "value": 0.33,
+   "source": "NSP_Dyno server/dynoMath.js"
+  },
+  {
+   "name": "max record length",
+   "group": "log format",
+   "value": 131072,
+   "unit": "bytes",
+   "source": "NSP.dll a.aC.A(ref uint,bool) RVA 0x6a1f4 (ldc.i4 131072)"
+  },
+  {
+   "name": "wide channel list record",
+   "group": "log format",
+   "value": 11,
+   "source": "NSP.dll a.aC.A RVA 0x6a1f4"
+  },
+  {
+   "name": "wide data record",
+   "group": "log format",
+   "value": 12,
+   "source": "NSP.dll a.aC.A RVA 0x6a1f4"
+  },
+  {
+   "name": "wide definition record",
+   "group": "log format",
+   "value": 13,
+   "source": "NSP.dll C.Cm.A(Stream,List) RVA 0x187aa0"
+  },
+  {
+   "name": "knock trace payload",
+   "group": "log format",
+   "value": 16000,
+   "unit": "bytes",
+   "source": "NSP.dll a.aC.A RVA 0x6a1f4 / C.Cm 0x18801c"
+  },
+  {
+   "name": "launcher target",
+   "group": "program",
+   "value": "NSP.dll",
+   "source": "NSP.exe sub_4020e0 0x4020e0, string 0x41e330"
+  },
+  {
+   "name": "launcher host call",
+   "group": "program",
+   "value": "hostfxr_main_startupinfo",
+   "source": "NSP.exe sub_4024c0 0x4024c0"
+  },
+  {
+   "name": "CSV first line",
+   "group": "csv export",
+   "value": "%DataLog%",
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV DataLogVersion",
+   "group": "csv export",
+   "value": "1.1",
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV Software",
+   "group": "csv export",
+   "value": "Haltech NSP",
+   "source": "NSP.dll BM.QQ / B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV SoftwareVersion",
+   "group": "csv export",
+   "value": "999.999.999.999",
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV date format",
+   "group": "csv export",
+   "value": "yyyyMMdd hh:mm:ss",
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV row time format",
+   "group": "csv export",
+   "value": "HH:mm:ss.fff",
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV line ending",
+   "group": "csv export",
+   "value": "CRLF",
+   "source": "NSP.dll B.Be.B (StreamWriter.WriteLine); matches NSP-written CSVs"
+  },
+  {
+   "name": "CSV first-row zero fill",
+   "group": "csv export",
+   "value": true,
+   "source": "NSP.dll B.Be.B RVA 0xdae58"
+  },
+  {
+   "name": "CSV writes final row",
+   "group": "csv export",
+   "value": true,
+   "estimated": true
+  },
+  {
+   "name": "dyno fit degree",
+   "group": "dyno",
+   "value": 2,
+   "estimated": true
+  },
+  {
+   "name": "dyno half-window at smoothing 4",
+   "group": "dyno",
+   "value": 1.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "dyno half-window formula",
+   "group": "dyno",
+   "value": "max(0.40 + 0.15*s, dt*(3 + 1.5*s))",
+   "estimated": true
+  },
+  {
+   "name": "dyno minimum samples in window",
+   "group": "dyno",
+   "value": 8,
+   "estimated": true
+  },
+  {
+   "name": "reference chassis-dyno peak",
+   "group": "dyno",
+   "value": 229,
+   "unit": "hp @7137 RPM",
+   "source": "owner-supplied dyno sheet for the tuning log"
+  }
+ ]
+}
