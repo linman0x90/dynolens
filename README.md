@@ -4,7 +4,7 @@
 
 **See what your engine did.** DynoLens is a free, open-source desktop app for engine-management data
 logs: graph every channel, find full-throttle pulls, turn a pull into a virtual dyno curve, read the
-tune that was in the ECU, and export clean CSVs. It is built to support many ECU brands; Haltech
+tune that was in the ECU, and export clean CSVs. Haltech
 Nexus/Elite logs (`.hlgzip` / `.hlg`) are supported today.
 
 ## Features
