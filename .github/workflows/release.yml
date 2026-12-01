@@ -1,0 +1,90 @@
+# Builds the Windows downloads (x64 and ARM64) for a release tag and attaches them to its GitHub
+# release, creating the release (as a pre-release for tags like v0.1.0-alpha.2) if it doesn't exist.
+# Runs when a v* tag is pushed, or by hand for an existing tag (Actions > Release > Run workflow).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and attach downloads to (e.g. v0.1.0-alpha.2)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            arch: x64
+          - target: aarch64-pc-windows-msvc
+            arch: arm64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install Rust (version from rust-toolchain.toml)
+        shell: pwsh
+        run: |
+          $ch = (Select-String -Path rust-toolchain.toml -Pattern 'channel\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $ch --profile minimal --target ${{ matrix.target }}
+          rustup show
+
+      - name: Test
+        if: matrix.arch == 'x64'
+        run: cargo test --release --target ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = "$env:TAG".TrimStart('v')
+          $name = "dynolens-$v-windows-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force $name | Out-Null
+          Copy-Item target/${{ matrix.target }}/release/dynolens.exe, README.md, LICENSE, AI_TOOLS.md $name/
+          Compress-Archive -Path "$name/*" -DestinationPath "$name.zip" -Force
+          (Get-FileHash "$name.zip" -Algorithm SHA256).Hash.ToLower() + "  $name.zip" | Out-File -Encoding ascii "$name.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: |
+            dynolens-*.zip
+            dynolens-*.zip.sha256
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          cat *.sha256 > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            flags=""
+            case "$TAG" in *-*) flags="--prerelease" ;; esac
+            gh release create "$TAG" $flags --title "DynoLens ${TAG#v}" --notes "Windows downloads: x64 (most PCs) and arm64 (Windows on ARM, e.g. Snapdragon laptops). Checksums in SHA256SUMS.txt."
+          fi
+          gh release upload "$TAG" dynolens-*.zip SHA256SUMS.txt --clobber

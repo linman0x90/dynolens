@@ -49,8 +49,12 @@ target/release/dynolens <log>      # opens a log directly
 ```
 
 ## Download
-Windows: grab `dynolens-<version>-windows-x64.zip` from [Releases](https://github.com/linman0x90/dynolens/releases),
-unzip, and run `dynolens.exe` (no installer). Windows may warn that the program is unsigned.
+Windows: grab the zip for your PC from [Releases](https://github.com/linman0x90/dynolens/releases):
+`dynolens-<version>-windows-x64.zip` for most PCs (Intel/AMD), or `dynolens-<version>-windows-arm64.zip`
+for Windows on ARM (for example Snapdragon laptops). Unzip and run `dynolens.exe` (no installer).
+Windows may warn that the program is unsigned. Checksums are in `SHA256SUMS.txt`.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) when a `v*` tag is pushed.
 
 ## Credits
 The virtual dyno's approach (road speed from RPM and gearing, tricube LOESS smoothing, drag model,
