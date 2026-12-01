@@ -11,6 +11,7 @@ This project is heavily inspired by:
 https://github.com/ImMrTea/NSP_Dyno
 
 ## Features
+- **Log Management**: bulk view, repair, and error checking in full folder trees containing logs.
 - **Graphs**: every logged channel in real units (metric or imperial), stacked and linked in time.
 - **Pulls**: finds wide-open-throttle runs that stay in one gear, longest first.
 - **Virtual dyno**: wheel power and torque from how fast the car gains speed, smoothed for 10–20 Hz
