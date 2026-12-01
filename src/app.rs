@@ -26,6 +26,7 @@ const PALETTE: [Color32; 8] = [
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
+    Dashboard,
     Graphs,
     Pulls,
     Dyno,
@@ -42,6 +43,8 @@ struct Saved {
     recent: Vec<String>,
     definitions_dir: String,
     favourite_channels: Vec<u16>,
+    dash: crate::dashboard::DashSaved,
+    nsp_path: String,
 }
 
 impl Default for Saved {
@@ -53,6 +56,8 @@ impl Default for Saved {
             recent: Vec::new(),
             definitions_dir: tune::DEFAULT_DEFINITIONS_DIR.to_string(),
             favourite_channels: vec![384, 225, 405, 397, 224, 9882, 518],
+            dash: crate::dashboard::DashSaved::default(),
+            nsp_path: String::new(),
         }
     }
 }
@@ -64,6 +69,7 @@ enum LoadMsg {
 
 struct TuneLoaded {
     meta: MapMeta,
+    gearing: Option<tune::EcuGearing>,
     entries: Vec<TuneEntry>,
     definition_file: Option<String>,
     note: Option<String>,
@@ -105,6 +111,15 @@ pub struct App {
     dyno_dirty: bool,
     ratio_note: Option<String>,
     known_peak: f64,
+    dashboard: crate::dashboard::Dashboard,
+    jump_after_load: Option<f64>,
+    repair_note: Option<String>,
+    /// Haltech NSP, when installed (the "Open in NSP" buttons only show then).
+    nsp_exe: Option<PathBuf>,
+    /// The open log's backup, if DynoLens has ever backed it up.
+    backup_status: Option<crate::backup::Status>,
+    confirm_log_revert: bool,
+    nsp_rx: Option<Receiver<Result<String, String>>>,
     tune: TuneView,
     export_rx: Option<Receiver<Result<(crate::csv_export::ExportSummary, PathBuf), String>>>,
     screenshot: Option<PathBuf>,
@@ -161,8 +176,10 @@ fn load_tune(bytes: &[u8], defs_dir: &Path) -> Result<TuneLoaded, String> {
         }
     };
     let entries = tune::build_entries(&map, def.as_ref());
+    let gearing = tune::ecu_gearing(&map, def.as_ref());
     Ok(TuneLoaded {
         meta: map.meta,
+        gearing,
         entries,
         definition_file: def.as_ref().map(|d| d.file.clone()),
         note,
@@ -257,14 +274,40 @@ impl App {
             dyno_dirty: false,
             ratio_note: None,
             known_peak: 0.0,
+            dashboard: crate::dashboard::Dashboard::default(),
+            jump_after_load: None,
+            repair_note: None,
+            nsp_exe: None,
+            backup_status: None,
+            confirm_log_revert: false,
+            nsp_rx: None,
             tune: TuneView::default(),
             export_rx: None,
             screenshot,
             frame: 0,
             shot_requested: false,
         };
+        let mut start_folder = std::env::var("DYNOLENS_START_FOLDER").ok().map(PathBuf::from);
+        // A folder given where a log would go opens on the Dashboard.
+        let open = match open {
+            Some(p) if p.is_dir() => {
+                start_folder = Some(p);
+                None
+            }
+            o => o,
+        };
+        app.dashboard = crate::dashboard::Dashboard::new(start_folder.clone(), &mut app.saved.dash);
+        app.nsp_exe = crate::nsp::find_nsp(&app.saved.nsp_path);
+        app.dashboard.show_nsp = app.nsp_exe.is_some();
+        if start_folder.is_some() {
+            app.tab = Tab::Dashboard;
+        }
+        if open.is_some() {
+            app.tab = Tab::Graphs;
+        }
         if let Ok(t) = std::env::var("DYNOLENS_START_TAB") {
             app.tab = match t.to_lowercase().as_str() {
+                "dashboard" | "checks" => Tab::Dashboard,
                 "pulls" => Tab::Pulls,
                 "dyno" => Tab::Dyno,
                 "tune" | "settings" => Tab::Tune,
@@ -276,6 +319,30 @@ impl App {
             app.start_load(p, &cc.egui_ctx);
         }
         app
+    }
+
+    /// Open a log the person picked: it shows on the Graphs tab.
+    fn open_log(&mut self, path: PathBuf, ctx: &egui::Context) {
+        self.tab = Tab::Graphs;
+        self.start_load(path, ctx);
+    }
+
+    /// Open a folder of logs: it shows on the Dashboard, listed and checked.
+    fn open_folder(&mut self, folder: PathBuf) {
+        self.dashboard.open_folder(&mut self.saved.dash, &folder);
+        self.tab = Tab::Dashboard;
+    }
+
+    fn open_folder_dialog(&mut self) {
+        let mut dlg = rfd::FileDialog::new();
+        if !self.saved.dash.folder.is_empty() {
+            dlg = dlg.set_directory(&self.saved.dash.folder);
+        } else if let Some(dir) = self.saved.recent.first().and_then(|p| Path::new(p).parent().map(|d| d.to_path_buf())) {
+            dlg = dlg.set_directory(dir);
+        }
+        if let Some(d) = dlg.pick_folder() {
+            self.open_folder(d);
+        }
     }
 
     fn start_load(&mut self, path: PathBuf, ctx: &egui::Context) {
@@ -338,15 +405,22 @@ impl App {
                     if log.channels.is_empty() {
                         self.tab = Tab::Tune;
                     }
+                    self.backup_status = crate::backup::status(Path::new(&log.path));
+                    self.confirm_log_revert = false;
                     self.log = Some(Arc::new(log));
                     self.pending_x = None;
                     self.view_x = None;
                     self.highlight = None;
+                    if let Some(t) = self.jump_after_load.take() {
+                        self.pending_x = Some((t - 15.0, t + 30.0));
+                        self.highlight = Some((t, t));
+                    }
                     self.run_a = None;
                     self.run_b = None;
                     self.dyno_a = None;
                     self.dyno_b = None;
                     self.tune = TuneView { loading: true, ..Default::default() };
+                    self.saved.car.ecu = None;
                     self.find_pulls();
                 }
                 LoadMsg::Log(Err(e)) => {
@@ -357,7 +431,11 @@ impl App {
                 LoadMsg::Tune(r) => {
                     self.tune.loading = false;
                     match r {
-                        Ok(t) => self.tune.data = Some(t),
+                        Ok(t) => {
+                            self.saved.car.ecu = t.gearing.clone();
+                            self.dyno_dirty = true;
+                            self.tune.data = Some(t);
+                        }
                         Err(e) => self.tune.error = Some(e),
                     }
                     self.loading_name = None;
@@ -406,7 +484,45 @@ impl App {
             dlg = dlg.set_directory(dir);
         }
         if let Some(p) = dlg.pick_file() {
-            self.start_load(p, ctx);
+            self.open_log(p, ctx);
+        }
+    }
+
+    /// Start Haltech NSP and hand it a log (it can't be told to open one directly, see nsp.rs).
+    fn open_in_nsp(&mut self, path: &Path, ctx: &egui::Context) {
+        let Some(exe) = self.nsp_exe.clone() else {
+            self.status = "Haltech NSP isn't installed on this computer.".into();
+            return;
+        };
+        let warn = crate::hlg::unpack(path)
+            .map(|u| crate::repair::diagnose(&u.hlg))
+            .ok()
+            .filter(|d| !d.nsp_readable())
+            .map(|d| if d.repair_fixes_nsp() { " Note: NSP will say \"Packet read error\" for this log until it is repaired (Log info tab or Dashboard)." } else { " Note: NSP may not be able to read this log." });
+        ctx.copy_text(path.to_string_lossy().replace('/', "\\"));
+        if let Some(w) = warn {
+            self.status = format!("Opening in Haltech NSP…{w}");
+        } else {
+            self.status = "Opening in Haltech NSP… (DynoLens is clicking NSP's Logging > Choose Log for Playback for you)".into();
+        }
+        let (tx, rx) = channel();
+        self.nsp_rx = Some(rx);
+        let log = path.to_path_buf();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::nsp::open_in_nsp(&log, &exe));
+            ctx.request_repaint();
+        });
+    }
+
+    fn poll_nsp(&mut self) {
+        let Some(rx) = &self.nsp_rx else { return };
+        if let Ok(r) = rx.try_recv() {
+            self.status = match r {
+                Ok(m) => m,
+                Err(e) => e,
+            };
+            self.nsp_rx = None;
         }
     }
 
@@ -454,7 +570,7 @@ impl App {
     fn handle_screenshot(&mut self, ctx: &egui::Context) {
         let Some(path) = self.screenshot.clone() else { return };
         ctx.request_repaint();
-        let ready = self.rx.is_none() || self.frame >= 1500;
+        let ready = (self.rx.is_none() && !self.dashboard.busy()) || self.frame >= 3000;
         if self.frame >= 120 && ready && !self.shot_requested {
             self.shot_requested = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
@@ -493,19 +609,41 @@ impl eframe::App for App {
         self.frame += 1;
         self.poll_loader();
         self.poll_export();
-        if self.rx.is_some() || self.export_rx.is_some() {
+        self.poll_nsp();
+        if self.rx.is_some() || self.export_rx.is_some() || self.nsp_rx.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect());
         if let Some(p) = dropped.into_iter().next() {
-            self.start_load(p, ctx);
+            if p.is_dir() {
+                self.open_folder(p);
+            } else {
+                self.open_log(p, ctx);
+            }
         }
         self.top_bar(ctx);
         self.status_bar(ctx);
-        if self.log.is_none() {
+        if self.tab == Tab::Dashboard {
+            self.dashboard.pull_options = self.saved.pull_options.clone();
+            self.dashboard.units = self.saved.units;
+            match self.dashboard.ui(ctx, &mut self.saved.dash) {
+                Some(crate::dashboard::Request::Open(p, at)) => {
+                    self.jump_after_load = at;
+                    self.open_log(p, ctx);
+                }
+                Some(crate::dashboard::Request::OpenPulls(p)) => {
+                    self.jump_after_load = None;
+                    self.start_load(p, ctx);
+                    self.tab = Tab::Pulls;
+                }
+                Some(crate::dashboard::Request::OpenInNsp(p)) => self.open_in_nsp(&p, ctx),
+                None => {}
+            }
+        } else if self.log.is_none() {
             self.welcome(ctx);
         } else {
             match self.tab {
+                Tab::Dashboard => {}
                 Tab::Graphs => self.graphs(ctx),
                 Tab::Pulls => self.pulls_tab(ctx),
                 Tab::Dyno => self.dyno_tab(ctx),
@@ -523,14 +661,31 @@ impl App {
             ui.horizontal_centered(|ui| {
                 ui.label(RichText::new("DynoLens").strong().size(18.0).color(ACCENT));
                 ui.separator();
-                if ui.button("📂 Open log…").clicked() {
+                if ui.button("📂 Open log…").on_hover_text("Open one log file (shows its graphs)").clicked() {
                     self.open_dialog(ctx);
                 }
+                if ui.button("📁 Open folder…").on_hover_text("Open a folder of logs (shows the Dashboard)").clicked() {
+                    self.open_folder_dialog();
+                }
                 let mut want_export = false;
+                let mut want_nsp = false;
+                {
+                    let sel = self.tab == Tab::Dashboard;
+                    let txt = if sel { RichText::new("🧪 Dashboard").strong().color(Color32::WHITE) } else { RichText::new("🧪 Dashboard") };
+                    if ui.selectable_label(sel, txt).on_hover_text("Run checks over a whole folder of logs").clicked() {
+                        self.tab = if sel && self.log.is_some() { Tab::Graphs } else { Tab::Dashboard };
+                        if sel && self.log.is_none() {
+                            self.tab = Tab::Graphs;
+                        }
+                    }
+                }
                 if let Some(log) = &self.log {
                     ui.label(RichText::new(&log.file_name).strong());
                     if !log.channels.is_empty() {
                         let busy = self.export_rx.is_some();
+                        if self.nsp_exe.is_some() && ui.button("🗗 Open in NSP").on_hover_text("Start Haltech NSP and hand it this log").clicked() {
+                            want_nsp = true;
+                        }
                         if ui
                             .add_enabled(!busy, egui::Button::new(if busy { "Exporting…" } else { "⬇ Export CSV…" }))
                             .on_hover_text("Save the whole log as a CSV laid out the way Haltech NSP writes them")
@@ -556,6 +711,11 @@ impl App {
                 }
                 if want_export {
                     self.export_csv(ctx);
+                }
+                if want_nsp {
+                    if let Some(p) = self.log.as_ref().map(|l| PathBuf::from(&l.path)) {
+                        self.open_in_nsp(&p, ctx);
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let before = self.saved.units;
@@ -604,12 +764,20 @@ impl App {
                 let hovered = resp.hovered() || ctx.input(|i| !i.raw.hovered_files.is_empty());
                 let stroke = egui::Stroke::new(2.0, if hovered { ACCENT } else { Color32::from_gray(90) });
                 ui.painter().rect(rect, 12.0, Color32::from_rgb(34, 36, 43), stroke);
-                ui.painter().text(rect.center() - egui::vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, "⬇  Drop a log here", egui::FontId::proportional(22.0), Color32::from_gray(220));
+                ui.painter().text(rect.center() - egui::vec2(0.0, 14.0), egui::Align2::CENTER_CENTER, "⬇  Drop a log or a folder here", egui::FontId::proportional(22.0), Color32::from_gray(220));
                 ui.painter().text(rect.center() + egui::vec2(0.0, 20.0), egui::Align2::CENTER_CENTER, "or click to choose a file", egui::FontId::proportional(15.0), Color32::from_gray(150));
                 if resp.clicked() {
                     self.open_dialog(ctx);
                 }
-                ui.add_space(24.0);
+                ui.add_space(10.0);
+                if ui
+                    .button(RichText::new("📁  Open a folder of logs…").size(16.0))
+                    .on_hover_text("Opens the Dashboard for that folder: every log listed and checked, with pulls, max RPM and boost")
+                    .clicked()
+                {
+                    self.open_folder_dialog();
+                }
+                ui.add_space(14.0);
                 ui.allocate_ui(egui::vec2(900.0, 120.0), |ui| {
                     ui.columns(4, |cols| {
                         let cards = [
@@ -636,7 +804,7 @@ impl App {
                     for r in recent {
                         let name = Path::new(&r).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or(r.clone());
                         if ui.link(name).on_hover_text(&r).clicked() {
-                            self.start_load(PathBuf::from(r), ctx);
+                            self.open_log(PathBuf::from(r), ctx);
                         }
                     }
                 }
@@ -1025,9 +1193,27 @@ impl App {
                         ui.label("Driver + passengers");
                         ch |= ui.add(egui::DragValue::new(&mut car.occupant_lbs).speed(5.0).range(0.0..=1500.0).suffix(" lb")).changed();
                         ui.end_row();
-                        ui.label("Road speed");
-                        ch |= ui.checkbox(&mut car.use_logged_speed, "Gearing from logged speed").on_hover_text("Each pull's overall gearing is measured from the log's vehicle speed and RPM, so the gear ratios below are only used when the log has no speed.").changed();
+                        ui.label("Gearing from");
+                        egui::ComboBox::from_id_salt("gearing").selected_text(car.gearing.label()).show_ui(ui, |ui| {
+                            for g in [dyno::GearingSource::EcuTune, dyno::GearingSource::LoggedSpeed, dyno::GearingSource::Manual] {
+                                ch |= ui.selectable_value(&mut car.gearing, g, g.label()).changed();
+                            }
+                        })
+                        .response
+                        .on_hover_text("ECU gear ratios: the ratios set up for gear detection in the log's tune. Logged road speed: measured for each pull from vehicle speed and RPM. Ratios below: the gearbox ratios and final drive typed here. If the first choice isn't available the next one is used.");
                         ui.end_row();
+                        if let Some(e) = &car.ecu {
+                            ui.label("ECU (from tune)");
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} {}",
+                                    e.gears.iter().map(|g| format!("{g:.1}")).collect::<Vec<_>>().join(" / "),
+                                    e.unit()
+                                ))
+                                .weak(),
+                            );
+                            ui.end_row();
+                        }
                         ui.label("Tyre diameter");
                         ch |= ui.add(egui::DragValue::new(&mut car.tire_diameter_in).speed(0.05).range(10.0..=45.0).suffix(" in")).changed();
                         ui.end_row();
@@ -1049,6 +1235,16 @@ impl App {
                             if ui.small_button("− gear").clicked() && car.gears.len() > 1 {
                                 car.gears.pop();
                                 ch = true;
+                            }
+                            if let Some(r) = car.ecu_as_gearbox_ratios() {
+                                if ui
+                                    .small_button("Copy ECU ratios")
+                                    .on_hover_text("Fill the gear boxes from the tune's gear detection (km/h per 1000 RPM is turned into gearbox ratios using the final drive and tyre size above).")
+                                    .clicked()
+                                {
+                                    car.gears = r;
+                                    ch = true;
+                                }
                             }
                         });
                         ui.end_row();
@@ -1193,7 +1389,7 @@ impl App {
                                     ui.label(format!("at {:.0} RPM", r.peak_hp_rpm));
                                     ui.label(RichText::new(format!("{:.1} {tq_unit}", tq(r.peak_tq))).size(20.0));
                                     ui.label(format!("at {:.0} RPM", r.peak_tq_rpm));
-                                    let mut extra = format!("gear {} · {:.2} s · overall ratio {:.2}{}", r.gear.map(|g| g.to_string()).unwrap_or("?".into()), r.duration, r.total_ratio, if r.ratio_from_speed { " (from speed)" } else { "" });
+                                    let mut extra = format!("gear {} · {:.2} s · overall ratio {:.2} from {}", r.gear.map(|g| g.to_string()).unwrap_or("?".into()), r.duration, r.total_ratio, r.ratio_source);
                                     if r.avg_lambda.is_finite() {
                                         extra += &format!(" · avg λ {:.3}", r.avg_lambda);
                                     }
@@ -1532,6 +1728,8 @@ impl App {
     // ---------------------------------------------------------------- Info
     fn info_tab(&mut self, ctx: &egui::Context) {
         let log = self.log.clone().unwrap();
+        let mut reload: Option<PathBuf> = None;
+        let mut open_nsp = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.label(RichText::new("About this log").strong().size(18.0));
@@ -1552,6 +1750,95 @@ impl App {
                         ui.end_row();
                     }
                 });
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Haltech NSP compatibility").strong());
+                    if self.nsp_exe.is_some() && ui.small_button("🗗 Open in NSP").clicked() {
+                        open_nsp = true;
+                    }
+                });
+                let d = &log.diagnosis;
+                let fixable = d.repair_fixes_nsp() || (d.headers_without_date > 0 && !d.empty());
+                if d.nsp_readable() && d.headers_without_date == 0 {
+                    ui.label(RichText::new("✔ Haltech NSP can open this log.").color(Color32::from_rgb(110, 210, 140)));
+                } else {
+                    let col = if d.nsp_readable() { Color32::from_rgb(240, 180, 60) } else { Color32::from_rgb(235, 90, 80) };
+                    let head = if d.nsp_readable() { "NSP can open this log, but:" } else { "Haltech NSP can't open this log (\"Packet read error\"):" };
+                    ui.label(RichText::new(head).color(col));
+                    ui.label(d.summary());
+                    if fixable {
+                        ui.horizontal(|ui| {
+                            let src = PathBuf::from(&log.path);
+                            if ui.button("💾 Save repaired copy…").on_hover_text("Writes a fixed copy; the original stays as it is").clicked() {
+                                let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                                let ext = src.extension().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "hlgzip".into());
+                                let mut dlg = rfd::FileDialog::new().set_file_name(format!("{stem}-fixed.{ext}"));
+                                if let Some(dir) = src.parent() {
+                                    dlg = dlg.set_directory(dir);
+                                }
+                                if let Some(dst) = dlg.save_file() {
+                                    self.repair_note = Some(match crate::repair::repair_to(&src, &dst) {
+                                        Ok(r) => format!("Saved {} ({} timestamps fixed, {} dates filled).", r.written, r.stats.timestamps_fixed, r.stats.header_dates_filled),
+                                        Err(e) => format!("Repair failed: {e}"),
+                                    });
+                                }
+                            }
+                            if ui.button("🛠 Repair this file").on_hover_text("Fixes the file where it is; the original is copied to a \"DynoLens backup\" folder next to it first").clicked() {
+                                let root = src.parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                                self.repair_note = Some(match crate::repair::repair_in_place(&src, &root) {
+                                    Ok(r) => {
+                                        reload = Some(src.clone());
+                                        format!("Repaired ({} timestamps fixed, {} dates filled). Backup (checked before the change) at {}.", r.stats.timestamps_fixed, r.stats.header_dates_filled, r.backup.unwrap_or_default())
+                                    }
+                                    Err(e) => format!("Repair failed: {e}"),
+                                });
+                            }
+                        });
+                    }
+                }
+                if let Some(b) = self.backup_status.clone() {
+                    ui.add_space(6.0);
+                    egui::Frame::group(ui.style()).fill(Color32::from_rgb(34, 36, 43)).show(ui, |ui| {
+                        if b.can_revert() {
+                            ui.label(RichText::new(format!(
+                                "↩ DynoLens changed this file ({}{}).",
+                                if b.last_action.is_empty() { "changed".into() } else { b.last_action.clone() },
+                                b.last_change.as_ref().map(|t| format!(" on {t}")).unwrap_or_default()
+                            )).strong());
+                            ui.label(RichText::new(format!("Original backed up {} at {}", b.backed_up, b.original_backup.display())).weak());
+                            if !self.confirm_log_revert {
+                                if ui.button("↩ Revert to backup").on_hover_text("Put the file back exactly as it was before DynoLens changed it (the current version is backed up first)").clicked() {
+                                    self.confirm_log_revert = true;
+                                }
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.label("Put the original back?");
+                                    if ui.button(RichText::new("Revert").strong()).clicked() {
+                                        self.confirm_log_revert = false;
+                                        let src = PathBuf::from(&log.path);
+                                        self.repair_note = Some(match crate::backup::revert(&src) {
+                                            Ok(m) => {
+                                                reload = Some(src.clone());
+                                                m
+                                            }
+                                            Err(e) => format!("Not reverted: {e}"),
+                                        });
+                                    }
+                                    if ui.button("Cancel").clicked() {
+                                        self.confirm_log_revert = false;
+                                    }
+                                });
+                            }
+                        } else if b.matches_original {
+                            ui.label(RichText::new(format!("This file matches its original backup ({}).", b.backed_up)).weak());
+                        } else if !b.original_backup_exists {
+                            ui.label(RichText::new(format!("A backup was recorded but is missing: {}", b.original_backup.display())).color(Color32::from_rgb(240, 180, 60)));
+                        }
+                    });
+                }
+                if let Some(n) = &self.repair_note {
+                    ui.label(RichText::new(n).weak());
+                }
                 ui.add_space(10.0);
                 ui.label(RichText::new("Logging groups").strong());
                 for (g, grp) in log.groups.iter().enumerate() {
@@ -1588,5 +1875,12 @@ impl App {
                 ui.label(RichText::new(log.record_counts.iter().map(|(t, n)| format!("type 0x{t:02X}: {n}")).collect::<Vec<_>>().join(" · ")).weak().monospace());
             });
         });
+        if let Some(p) = reload {
+            self.start_load(p, ctx);
+            self.tab = Tab::Info;
+        }
+        if open_nsp {
+            self.open_in_nsp(&PathBuf::from(&log.path), ctx);
+        }
     }
 }

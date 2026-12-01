@@ -110,12 +110,6 @@
    "source": "NSP.dll C.Cm.B() RVA 0x187df8"
   },
   {
-   "name": "group time alignment",
-   "group": "log format",
-   "value": "each group from its own first sample",
-   "estimated": true
-  },
-  {
    "name": "invalid raw threshold",
    "group": "units",
    "value": -2147483000,
@@ -397,6 +391,159 @@
    "value": 229,
    "unit": "hp @7137 RPM",
    "source": "owner-supplied dyno sheet for the tuning log"
+  },
+  {
+   "name": "gear count setting",
+   "group": "gearing",
+   "value": 2410,
+   "source": "ECU definition MAX_GEAR_NUMBER"
+  },
+  {
+   "name": "gear ratio detection type setting",
+   "group": "gearing",
+   "value": 17595,
+   "source": "ECU definition RATIO_TYPE (0 km/h per 1000 RPM, 1 transmission ratio)"
+  },
+  {
+   "name": "gear ratio settings (gears 1-6)",
+   "group": "gearing",
+   "value": "2411-2416",
+   "source": "ECU definition GEAR_RATIO_1..6"
+  },
+  {
+   "name": "km/h per 1000 RPM scale",
+   "group": "gearing",
+   "value": 10,
+   "unit": "raw per km/h/1000rpm",
+   "source": "ECU definition CondProperties UnitType 78 + NSP unit table"
+  },
+  {
+   "name": "transmission ratio scale",
+   "group": "gearing",
+   "value": 1000,
+   "unit": "raw per 1.0",
+   "source": "ECU definition CondProperties UnitType 17 + NSP unit table"
+  },
+  {
+   "name": "default gearing source",
+   "group": "gearing",
+   "value": "ECU gear ratios",
+   "estimated": true
+  },
+  {
+   "name": "slow group clock offset",
+   "group": "log format",
+   "value": 1267015352,
+   "unit": "ms",
+   "source": "scan of 314 ECU logs (151 carry it, all identical); NSP reader a.aC 0x6a1f4 rejects backwards time"
+  },
+  {
+   "name": "NSP backwards-time rule",
+   "group": "log format",
+   "value": "reject when timestamp < previous",
+   "source": "NSP.dll a.aC.A(ref uint,bool) RVA 0x6a1f4"
+  },
+  {
+   "name": "repair backup folder",
+   "group": "repair",
+   "value": "DynoLens backup",
+   "estimated": true
+  },
+  {
+   "name": "lean WOT check",
+   "group": "checks",
+   "value": "lambda > 0.95 while TPS > 85 % for 0.3 s",
+   "estimated": true
+  },
+  {
+   "name": "knock check",
+   "group": "checks",
+   "value": "knock ignition correction < -0.5 deg",
+   "estimated": true
+  },
+  {
+   "name": "coolant check",
+   "group": "checks",
+   "value": "> 105 C for 2 s",
+   "estimated": true
+  },
+  {
+   "name": "fuel pressure check",
+   "group": "checks",
+   "value": "< 250 kPa while TPS > 85 % for 0.3 s",
+   "estimated": true
+  },
+  {
+   "name": "oil pressure check",
+   "group": "checks",
+   "value": "< 150 kPa above 3000 RPM for 0.5 s",
+   "estimated": true
+  },
+  {
+   "name": "knock threshold margin",
+   "group": "knock table",
+   "value": "5 dB above average knock signal",
+   "source": "NSP channel 186 'Knock Threshold' description: 'set this table to be around 3 to 5dB above the knock signal at all RPM and load conditions'; 5 dB per the person's request"
+  },
+  {
+   "name": "knock threshold tolerance",
+   "group": "knock table",
+   "value": "3 dB",
+   "estimated": true
+  },
+  {
+   "name": "knock cell minimum weight",
+   "group": "knock table",
+   "value": 20,
+   "estimated": true
+  },
+  {
+   "name": "knock engine running",
+   "group": "knock table",
+   "value": "RPM >= 400",
+   "estimated": true
+  },
+  {
+   "name": "knock samples left out",
+   "group": "knock table",
+   "value": "signal above the logged Knock Threshold (channel 186)",
+   "estimated": true
+  },
+  {
+   "name": "knock table grid",
+   "group": "knock table",
+   "value": "tune 'Knock Threshold Table' (setting 1301): rows RPM, columns Manifold Pressure (kPa gauge), bilinear cell weights",
+   "source": "tune via NSP definition structure.xml RowAxis/ColumnAxis; logged Knock Threshold matches table rows at RPM (Log432: 58.07 dB near 8255 RPM)"
+  },
+  {
+   "name": "NSP table paste format",
+   "group": "knock table",
+   "value": "tab-separated cells, one line per displayed row, from the selected top-left cell; vertical axis shown highest at top by default; per-table swap of columns and rows",
+   "source": "NSP.dll NSP.SettingsFramework.Table.CopyCellValuesToClipboard / Table.C(Table, List[,,]) paste; GetColumnIndexAndRowIndex (bAI default true, bAi = SwapColumnsAndRows)"
+  },
+  {
+   "name": "open in NSP",
+   "group": "nsp",
+   "value": "OLE drop of the .hlgzip on NSP's title bar",
+   "source": "NSP.dll BM DragDrop handler: *.hlgzip -> BM.a(path, false); verified: NSP title 'Log Playback in progress for 2026-04-17_0200pm_Log167.hlgzip'"
+  },
+  {
+   "name": "dashboard pull count",
+   "group": "dashboard",
+   "value": "pulls found with the Pulls tab's options (default throttle >= 85 %, >= 1.5 s, >= 1200 RPM rise)",
+   "source": "src/pulls.rs find_pulls; K24A2_2 folder: 101 pulls in 57 logs"
+  },
+  {
+   "name": "max boost engine running",
+   "group": "dashboard",
+   "value": "manifold pressure only while RPM >= 1000",
+   "source": "Log475: 22.1 kPa spike while cranking at 226 RPM"
+  },
+  {
+   "name": "boost shown from",
+   "group": "dashboard",
+   "value": "> 0.5 kPa gauge, otherwise 'none'",
+   "estimated": true
   }
  ]
 }

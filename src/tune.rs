@@ -166,6 +166,9 @@ pub struct SettingDef {
     pub list: Vec<(i64, String)>,
     pub min: Option<i64>,
     pub max: Option<i64>,
+    /// Unit types that apply when another setting has a given value
+    /// (`<CondProperties><C equ="sNs == K"/><P name="UnitType" val="U"/>`): (N, K, U).
+    pub cond_units: Vec<(u32, i64, u16)>,
 }
 
 #[derive(Default)]
@@ -232,7 +235,18 @@ enum Frame {
     S(u32),
     O(String),
     P { owner: Option<u32>, name: String },
+    /// `<CondProperties>` directly under a setting: its single condition and unit, if simple.
+    Cond { owner: u32, cond: Option<(u32, i64)>, unit: Option<u16>, simple: bool },
     Other,
+}
+
+/// "s17595s == 1" -> (17595, 1)
+fn parse_simple_condition(equ: &str) -> Option<(u32, i64)> {
+    let (l, r) = equ.split_once("==")?;
+    let l = l.trim();
+    let id = l.strip_prefix('s')?.strip_suffix('s')?.parse().ok()?;
+    let v = r.trim().parse().ok()?;
+    Some((id, v))
 }
 
 fn parse_structure(text: &str) -> Result<Definition, String> {
@@ -333,6 +347,27 @@ fn parse_structure(text: &str) -> Result<Definition, String> {
                         def.settings.insert(id, sd);
                         Frame::S(id)
                     }
+                    b"CondProperties" if matches!(stack.last(), Some(Frame::S(_))) => {
+                        let owner = if let Some(Frame::S(id)) = stack.last() { *id } else { 0 };
+                        Frame::Cond { owner, cond: None, unit: None, simple: true }
+                    }
+                    b"C" if matches!(stack.last(), Some(Frame::Cond { .. })) => {
+                        if let Some(Frame::Cond { cond, simple, .. }) = stack.last_mut() {
+                            match (cond.is_none(), a.get("equ").and_then(|e| parse_simple_condition(e))) {
+                                (true, Some(c)) if is_empty => *cond = Some(c),
+                                _ => *simple = false,
+                            }
+                        }
+                        Frame::Other
+                    }
+                    b"P" if matches!(stack.last(), Some(Frame::Cond { .. })) => {
+                        if a.get("name").map(|n| n == "UnitType").unwrap_or(false) {
+                            if let Some(Frame::Cond { unit, .. }) = stack.last_mut() {
+                                *unit = a.get("val").and_then(|v| v.parse().ok());
+                            }
+                        }
+                        Frame::Other
+                    }
                     b"P" => {
                         // Only properties sitting directly under a setting count.
                         let owner = match stack.last() {
@@ -371,7 +406,11 @@ fn parse_structure(text: &str) -> Result<Definition, String> {
                 }
             }
             Event::End(_) => {
-                stack.pop();
+                if let Some(Frame::Cond { owner, cond: Some((cid, cval)), unit: Some(u), simple: true }) = stack.pop() {
+                    if let Some(sd) = def.settings.get_mut(&owner) {
+                        sd.cond_units.push((cid, cval, u));
+                    }
+                }
             }
             Event::Eof => break,
             _ => {}
@@ -452,7 +491,12 @@ fn decode_values(bytes: &[u8], type_code: i32) -> Vec<i64> {
         .collect()
 }
 
-fn unit_of(def: &Definition, s: &SettingDef) -> Option<u16> {
+fn unit_of(def: &Definition, s: &SettingDef, value_of: &dyn Fn(u32) -> Option<i64>) -> Option<u16> {
+    for &(cid, cval, u) in &s.cond_units {
+        if value_of(cid) == Some(cval) {
+            return Some(u);
+        }
+    }
     if let Some(u) = s.unit_type {
         return Some(u);
     }
@@ -488,6 +532,8 @@ pub fn build_entries(map: &MapFile, def: Option<&Definition>) -> Vec<TuneEntry> 
         let d = def?.settings.get(&id)?;
         by_key.get(&(id, 0)).map(|b| decode_values(b, d.type_code))
     };
+
+    let value_of = |id: u32| -> Option<i64> { raw_of(id).and_then(|v| v.first().copied()) };
 
     if let Some(def) = def {
         // Remember which ids are axis parts, so they are shown inside their table, not on their own.
@@ -562,7 +608,7 @@ pub fn build_entries(map: &MapFile, def: Option<&Definition>) -> Vec<TuneEntry> 
                     let count = find("Count").and_then(|c| raw_of(c)).and_then(|v| v.first().copied()).unwrap_or(data.len() as i64);
                     let chan = find("Chanel").and_then(|c| raw_of(c)).and_then(|v| v.first().copied());
                     let (unit, label) = match chan.and_then(|c| def.settings.get(&(c as u32))) {
-                        Some(cd) => (unit_of(def, cd), cd.long_name.clone()),
+                        Some(cd) => (unit_of(def, cd, &value_of), cd.long_name.clone()),
                         None => (None, String::new()),
                     };
                     let n = (count.max(0) as usize).min(data.len());
@@ -591,7 +637,7 @@ pub fn build_entries(map: &MapFile, def: Option<&Definition>) -> Vec<TuneEntry> 
             description,
             raw,
             dims,
-            unit_code: unit_of(def, s),
+            unit_code: unit_of(def, s, &value_of),
             list: s.list.clone(),
             col_axis,
             row_axis,
@@ -600,4 +646,64 @@ pub fn build_entries(map: &MapFile, def: Option<&Definition>) -> Vec<TuneEntry> 
     }
     out.sort_by(|a, b| a.module.cmp(&b.module).then(a.name.to_lowercase().cmp(&b.name.to_lowercase())));
     out
+}
+
+/// How the ECU's gear detection describes each gear.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum GearRatioKind {
+    /// Road speed per engine speed (km/h per 1000 RPM): covers gearbox, final drive and tyre.
+    KmhPer1000Rpm,
+    /// Gearbox ratio only (engine/input shaft vs driveshaft).
+    Transmission,
+}
+
+/// The gear ratios configured for the ECU's gear detection.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct EcuGearing {
+    pub kind: GearRatioKind,
+    /// Gear 1 first, in km/h per 1000 RPM or as a ratio (see `kind`).
+    pub gears: Vec<f64>,
+}
+
+impl EcuGearing {
+    pub fn unit(&self) -> &'static str {
+        match self.kind {
+            GearRatioKind::KmhPer1000Rpm => "km/h per 1000 RPM",
+            GearRatioKind::Transmission => ": 1",
+        }
+    }
+}
+
+/// Read gear detection from the tune: "Number of Forward Gears" (MAX_GEAR_NUMBER, id 2410),
+/// "Gear Ratio Detection Type" (RATIO_TYPE, id 17595: 0 = km/h per 1000 RPM, 1 = transmission ratios)
+/// and GEAR_RATIO_1..10 (ids 2411-2416, 10985, 10986, 15845, 15846). Stored as 16-bit values in tenths
+/// (UnitType 78, GearRatio) or thousandths (UnitType 17, Ratio) by the CondProperties in the definition.
+pub fn ecu_gearing(map: &MapFile, def: Option<&Definition>) -> Option<EcuGearing> {
+    const FALLBACK_IDS: [u32; 10] = [2411, 2412, 2413, 2414, 2415, 2416, 10985, 10986, 15845, 15846];
+    let id_of = |key: &str, fallback: u32| -> u32 {
+        def.and_then(|d| d.settings.values().find(|s| s.key == key).map(|s| s.id)).unwrap_or(fallback)
+    };
+    let value = |id: u32| -> Option<i64> {
+        let b = map.values.iter().find(|(i, a, _)| *i == id && *a == 0).map(|(_, _, b)| b)?;
+        Some(b.iter().fold(0i64, |acc, &x| (acc << 8) | x as i64))
+    };
+    let count = value(id_of("MAX_GEAR_NUMBER", 2410))?.clamp(1, 10) as usize;
+    let kind = match value(id_of("RATIO_TYPE", 17595)).unwrap_or(0) {
+        1 => GearRatioKind::Transmission,
+        _ => GearRatioKind::KmhPer1000Rpm,
+    };
+    let unit = match kind {
+        GearRatioKind::KmhPer1000Rpm => 78,
+        GearRatioKind::Transmission => 17,
+    };
+    let conv = Converter::for_type(unit, UnitSystem::Metric);
+    let mut gears = Vec::new();
+    for (n, fb) in FALLBACK_IDS.iter().enumerate().take(count) {
+        let raw = value(id_of(&format!("GEAR_RATIO_{}", n + 1), *fb))?;
+        if raw <= 1 {
+            return None;
+        }
+        gears.push(conv.convert(raw as f64));
+    }
+    Some(EcuGearing { kind, gears })
 }

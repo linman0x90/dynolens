@@ -1,7 +1,7 @@
 # Using DynoLens from AI tools and scripts
 
 The same program that opens the window also works without one, so AI assistants and scripts can
-read Haltech logs. Everything is read-only except `export_csv`, which writes the file you name.
+read Haltech logs. Everything is read-only except `export_csv` (writes the CSV you name) and `repair_logs` (fixes logs in place after backing them up).
 
 ## 1. MCP server (Claude Code, Claude Desktop, Cursor, VS Code…)
 `dynolens mcp` speaks the Model Context Protocol over stdin/stdout. Add it to the assistant's
@@ -35,6 +35,14 @@ Errors are printed as `{"error": "…"}` with exit code 1.
 | `tune_info` | Tune profile, firmware, definition file, sections with counts |
 | `tune_settings` | ECU settings with values in real units (`search`, `section`, paging) |
 | `tune_setting` | One setting in full: description, choices, or a table with its axes |
+| `folder_logs` | Logs in a folder with date and log number from the file names (`from_date`, `from_log_number`) |
+| `list_checks` | The built-in check library with rules and which have a fix action |
+| `run_checks` | Runs checks over a folder: failed/passed counts and failing files per check |
+| `knock_threshold_table` | Builds a Knock Threshold Table from a folder's logs (average knock signal + margin) with text ready to paste into NSP |
+| `check_log` | Whether Haltech NSP can open one log, and why not |
+| `repair_logs` | **Changes files**: fixes logs NSP refuses, in place with backups (or `output_path` for a copy) |
+| `list_backups` | Files DynoLens changed (folder or one path): backup location, when, can it be reverted |
+| `revert_to_backup` | **Changes files**: puts files back from their backups (current version backed up first) |
 | `export_csv` | Writes a Haltech-style CSV to `output_path` |
 
 Conventions: `path` is the absolute path of a `.hlgzip`/`.hlg`; channels are given by id (number) or
@@ -45,3 +53,14 @@ name (exact or a unique part); times are seconds from the start of the log; `uni
 The window publishes its buttons, tabs, lists and text through Windows UI Automation
 (AccessKit), so tools that read or click on-screen controls can see and use them.
 Start-up options: `dynolens <log>` or `--open <log>`, `--tab graphs|pulls|dyno|tune|info`.
+
+## 4. More command-line options
+```
+dynolens --repair <log> [<copy>]       # fix a log (in place with backup, or to a copy)
+dynolens --check-folder <folder>       # run the built-in checks and print a summary
+dynolens --revert <file>               # put a file back from its backup
+dynolens --folder <folder>             # open the window on the Dashboard and check that folder
+```
+
+Any tool that changes or overwrites a file first makes (or verifies by SHA-256) a backup in a
+"DynoLens backup" folder and records it in that folder's manifest.json; if it can't, nothing is changed.

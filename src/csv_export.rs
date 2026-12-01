@@ -140,19 +140,11 @@ pub fn export(path: &Path, out_path: &Path) -> Result<ExportSummary, String> {
         return Err("This log holds no recorded data to export.".into());
     }
     let header = header.unwrap_or(Header { date: fallback_date(), source: 0, number: 0 });
-    let base_first = first_ms.iter().flatten().next().copied().unwrap_or(0);
-    // Per-group clock correction (same rule as the log reader).
-    let offsets: Vec<i64> = first_ms
-        .iter()
-        .map(|f| match f {
-            Some(f) => {
-                let diff = *f as i64 - base_first as i64;
-                if diff.abs() >= 600_000 { diff } else { 0 }
-            }
-            None => 0,
-        })
-        .collect();
+    // Slow logging groups carry a fixed clock offset; rows use the corrected time (hlg::fix_slow_clock).
+    let _ = &first_ms;
 
+    // Never overwrite an existing file without a verified backup (backup.rs).
+    let guard = crate::backup::protect(out_path, out_path.parent().unwrap_or(Path::new(".")), "csv export")?;
     let file = std::fs::File::create(out_path).map_err(|e| format!("Could not create the CSV: {e}"))?;
     let mut w = BufWriter::with_capacity(1 << 20, file);
     let io = |e: std::io::Error| format!("Could not write the CSV: {e}");
@@ -241,7 +233,7 @@ pub fn export(path: &Path, out_path: &Path) -> Result<ExportSummary, String> {
             if r.bytes.len() < r.body + 4 {
                 break;
             }
-            let ms = be_u32(&r.bytes[r.body..]) as i64 - offsets.get(r.group).copied().unwrap_or(0);
+            let ms = hlg::fix_slow_clock(be_u32(&r.bytes[r.body..])) as i64;
             if let Some(last) = last_ts {
                 if ms > last {
                     flush(last, &mut cells, &mut fill_zeros, date, &mut w)?;
@@ -271,5 +263,9 @@ pub fn export(path: &Path, out_path: &Path) -> Result<ExportSummary, String> {
         flush(last, &mut cells, &mut fill_zeros, date, &mut w)?;
     }
     w.flush().map_err(io)?;
+    drop(w);
+    if let Some(g) = &guard {
+        crate::backup::mark_modified(g, out_path, "overwritten by CSV export")?;
+    }
     Ok(ExportSummary { rows, channels, note })
 }

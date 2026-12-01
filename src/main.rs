@@ -2,10 +2,17 @@
 
 mod ai;
 mod app;
+mod backup;
+mod checks;
+mod dashboard;
+mod repair;
+mod workspace;
 mod crypto;
 mod csv_export;
 mod dyno;
 mod hlg;
+mod knock;
+mod nsp;
 mod pulls;
 mod tune;
 mod units;
@@ -51,7 +58,7 @@ fn main() -> eframe::Result<()> {
         Some("--help") | Some("-h") | Some("help") => {
             use_parent_console();
             println!("DynoLens
-  dynolens [log]                       open the window (optionally with a log)
+  dynolens [log | folder]              open the window (a log opens on Graphs, a folder on the Dashboard)
   dynolens mcp                         MCP server for AI tools (stdin/stdout)
   dynolens tools                       list the AI/script tools as JSON
   dynolens call <tool> '<json>'        run one tool, print JSON
@@ -71,6 +78,10 @@ See AI_TOOLS.md.");
                 screenshot = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
+            "--folder" if i + 1 < args.len() => {
+                std::env::set_var("DYNOLENS_START_FOLDER", &args[i + 1]);
+                i += 1;
+            }
             "--tab" if i + 1 < args.len() => {
                 std::env::set_var("DYNOLENS_START_TAB", &args[i + 1]);
                 i += 1;
@@ -85,6 +96,66 @@ See AI_TOOLS.md.");
         i += 1;
     }
 
+    if let Some(pos) = args.iter().position(|a| a == "--repair") {
+        use_parent_console();
+        let Some(src) = args.get(pos + 1).map(PathBuf::from) else {
+            println!("usage: dynolens --repair <log> [<repaired copy>]   (without a copy path the file is fixed in place, original backed up)");
+            return Ok(());
+        };
+        let res = match args.get(pos + 2) {
+            Some(dst) => repair::repair_to(&src, std::path::Path::new(dst)),
+            None => repair::repair_in_place(&src, src.parent().unwrap_or(std::path::Path::new("."))),
+        };
+        match res {
+            Ok(r) => println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default()),
+            Err(e) => println!("ERROR {e}"),
+        }
+        return Ok(());
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--open-in-nsp") {
+        use_parent_console();
+        let (Some(f), Some(exe)) = (args.get(pos + 1), nsp::find_nsp("")) else {
+            println!("usage: dynolens --open-in-nsp <log>   (needs Haltech NSP installed)");
+            return Ok(());
+        };
+        match nsp::open_in_nsp(std::path::Path::new(f), &exe) {
+            Ok(m) => println!("OK {m}"),
+            Err(e) => println!("ERROR {e}"),
+        }
+        return Ok(());
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--revert") {
+        use_parent_console();
+        match args.get(pos + 1) {
+            Some(f) => match backup::revert(std::path::Path::new(f)) {
+                Ok(m) => println!("{m}"),
+                Err(e) => println!("ERROR {e}"),
+            },
+            None => println!("usage: dynolens --revert <file>"),
+        }
+        return Ok(());
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--check-folder") {
+        use_parent_console();
+        let Some(dir) = args.get(pos + 1) else { return Ok(()) };
+        let files = workspace::scan(std::path::Path::new(dir), true);
+        let defs = checks::builtin_checks();
+        let t0 = std::time::Instant::now();
+        let popt = pulls::PullOptions::default();
+        let results: Vec<checks::FileResult> = files.iter().map(|f| checks::check_file_with(f, &defs, Some(&popt))).collect();
+        println!("{} logs in {:?}", results.len(), t0.elapsed());
+        for c in &defs {
+            let t = checks::tally(&results, &c.id);
+            println!("  {:<38} failed {:>4} (fixable {:>4})  passed {:>4}  n/a {:>4}  errors {:>3}", c.name, t.failed, t.fixable, t.passed, t.not_applicable, t.errors);
+        }
+        let with_pulls: Vec<&checks::FileResult> = results.iter().filter(|r| r.pulls.unwrap_or(0) > 0).collect();
+        println!("pulls: {} in {} logs", with_pulls.iter().map(|r| r.pulls.unwrap_or(0)).sum::<usize>(), with_pulls.len());
+        for r in results.iter().filter(|r| r.pulls.unwrap_or(0) > 0 || r.max_map.map(|m| units::Converter::for_type(m.1, units::UnitSystem::Metric).convert_raw(m.0) > 0.5).unwrap_or(false)) {
+            let boost = r.max_map.map(|m| units::Converter::for_type(m.1, units::UnitSystem::Metric).convert_raw(m.0)).unwrap_or(f64::NAN);
+            println!("  {:<45} pulls {:>2}  max RPM {:>5.0}  max MAP {:>6.1} kPa", r.file.name, r.pulls.unwrap_or(0), r.max_rpm.unwrap_or(f64::NAN), boost);
+        }
+        return Ok(());
+    }
     if args.iter().any(|a| a == "--export-csv" || a == "--report") {
         use_parent_console();
     }

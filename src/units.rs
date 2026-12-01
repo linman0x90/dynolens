@@ -3,8 +3,9 @@
 pub use crate::units_table::unit_type_name;
 use crate::units_table::{UnitVariant, UNIT_TABLE};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum UnitSystem {
+    #[default]
     Metric,
     Imperial,
 }

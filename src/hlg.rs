@@ -42,6 +42,8 @@ pub struct Log {
     pub hlg_name: String,
     pub notes: Vec<String>,
     pub record_counts: Vec<(u8, usize)>,
+    /// How NSP would get on with this log (see repair.rs).
+    pub diagnosis: crate::repair::Diagnosis,
 }
 
 impl Log {
@@ -85,6 +87,20 @@ impl Log {
 
     pub fn sample_count(&self) -> usize {
         self.groups.iter().map(|g| g.times.len()).sum()
+    }
+}
+
+/// ECU-stored logs stamp the slower logging groups 1 267 015 352 ms (0x4B851EB8, about 14.7 days)
+/// ahead of the fast group. The value is identical in every affected log (314 checked), so it is a
+/// fixed offset: removing it puts all groups on one clock. Haltech NSP does not remove it; its reader
+/// (a.aC 0x6a1f4) then sees time go backwards and stops with "Packet read error".
+pub const SLOW_GROUP_CLOCK_OFFSET_MS: u32 = 0x4B85_1EB8;
+
+pub fn fix_slow_clock(ms: u32) -> u32 {
+    if ms >= SLOW_GROUP_CLOCK_OFFSET_MS {
+        ms - SLOW_GROUP_CLOCK_OFFSET_MS
+    } else {
+        ms
     }
 }
 
@@ -154,13 +170,18 @@ pub fn unpack(path: &Path) -> Result<Unpacked, String> {
 
 /// Open a .hlgzip (encrypted zip with the log and its tune) or a bare .hlg.
 pub fn open(path: &Path) -> Result<Log, String> {
+    open_unpacked(path, unpack(path)?)
+}
+
+/// Read a log from already-unpacked bytes.
+pub fn open_unpacked(path: &Path, u: Unpacked) -> Result<Log, String> {
     let file_name = path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
     let mut log = Log { file_name, path: path.to_string_lossy().to_string(), ..Default::default() };
-    let u = unpack(path)?;
     log.hlg_name = u.hlg_name;
     log.bundled_map = u.map;
     log.notes = u.notes;
     let hlg_bytes = u.hlg;
+    log.diagnosis = crate::repair::diagnose(&hlg_bytes);
 
     parse_records(&hlg_bytes, &mut log);
     if log.channels.is_empty() {
@@ -309,8 +330,9 @@ fn parse_records(d: &[u8], log: &mut Log) {
                     i += len;
                     continue;
                 }
-                let first = *grp.raw_first_ms.get_or_insert(ms);
-                grp.times.push(ms.wrapping_sub(first) as f64 / 1000.0);
+                let ms = fix_slow_clock(ms);
+                grp.raw_first_ms.get_or_insert(ms);
+                grp.times.push(ms as f64 / 1000.0);
                 let n = grp.columns.len();
                 let vals = &rec[body + 4..];
                 for c in 0..n {
@@ -324,18 +346,13 @@ fn parse_records(d: &[u8], log: &mut Log) {
     }
     log.record_counts = counts.into_iter().collect();
 
-    // Line the groups up in time. Every group's clock starts with its first sample; groups that
-    // started with a wildly different counter are moved onto the first group's clock (estimated).
-    let base = log.groups.iter().filter_map(|g| g.raw_first_ms).next();
-    if let Some(base) = base {
+    // Count time from the earliest sample of any group (all groups share one clock once the
+    // slow-group offset is removed).
+    if let Some(base) = log.groups.iter().filter_map(|g| g.raw_first_ms).min() {
+        let base = base as f64 / 1000.0;
         for g in log.groups.iter_mut() {
-            if let Some(f) = g.raw_first_ms {
-                let diff = f.wrapping_sub(base) as i32 as f64 / 1000.0;
-                if diff.abs() < 600.0 && diff != 0.0 {
-                    for t in g.times.iter_mut() {
-                        *t += diff;
-                    }
-                }
+            for t in g.times.iter_mut() {
+                *t -= base;
             }
         }
     }

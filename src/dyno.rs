@@ -58,13 +58,33 @@ pub struct Vehicle {
     pub dyno_type: DynoType,
     pub custom_factor: f64,
     pub smoothing: u32,
-    /// Work out each pull's overall gearing from the logged road speed instead of the ratios below.
-    #[serde(default = "yes")]
-    pub use_logged_speed: bool,
+    /// Where each pull's overall gearing comes from.
+    #[serde(default)]
+    pub gearing: GearingSource,
+    /// Gear ratios read from the log's tune (filled in when a log is opened; not saved).
+    #[serde(skip)]
+    pub ecu: Option<crate::tune::EcuGearing>,
 }
 
-fn yes() -> bool {
-    true
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum GearingSource {
+    /// The gear ratios in the ECU's gear detection (falls back to logged speed, then the ratios below).
+    #[default]
+    EcuTune,
+    /// Measured per pull from logged vehicle speed and RPM (falls back to the ratios below).
+    LoggedSpeed,
+    /// The gearbox ratios and final drive typed in by the person.
+    Manual,
+}
+
+impl GearingSource {
+    pub fn label(&self) -> &'static str {
+        match self {
+            GearingSource::EcuTune => "ECU gear ratios",
+            GearingSource::LoggedSpeed => "Logged road speed",
+            GearingSource::Manual => "Ratios below",
+        }
+    }
 }
 
 impl Default for Vehicle {
@@ -82,7 +102,8 @@ impl Default for Vehicle {
             dyno_type: DynoType::Dynojet,
             custom_factor: 1.0,
             smoothing: 4,
-            use_logged_speed: true,
+            gearing: GearingSource::EcuTune,
+            ecu: None,
         }
     }
 }
@@ -94,6 +115,33 @@ impl Vehicle {
     }
     pub fn tire_circ_m(&self) -> f64 {
         self.tire_diameter_in * INCH_TO_M * std::f64::consts::PI
+    }
+    /// Overall ratio (engine revs per wheel rev) from the ECU's gear detection for this gear.
+    /// km/h per 1000 RPM already includes the tyre, so it is turned into an equivalent ratio for
+    /// the tyre size set here (the speed it gives does not depend on that size).
+    pub fn ecu_total_ratio(&self, gear: Option<i32>) -> Option<f64> {
+        let e = self.ecu.as_ref()?;
+        let g = gear?;
+        if g < 1 {
+            return None;
+        }
+        let v = *e.gears.get(g as usize - 1)?;
+        if v <= 0.0 {
+            return None;
+        }
+        Some(match e.kind {
+            crate::tune::GearRatioKind::KmhPer1000Rpm => 60.0 * self.tire_circ_m() / v,
+            crate::tune::GearRatioKind::Transmission => v * self.final_drive,
+        })
+    }
+    /// Gearbox ratios equivalent to the ECU's, for the final drive and tyre set here.
+    pub fn ecu_as_gearbox_ratios(&self) -> Option<Vec<f64>> {
+        let e = self.ecu.as_ref()?;
+        Some(
+            (1..=e.gears.len() as i32)
+                .filter_map(|g| self.ecu_total_ratio(Some(g)).map(|t| (t / self.final_drive * 1000.0).round() / 1000.0))
+                .collect(),
+        )
     }
 }
 
@@ -134,7 +182,8 @@ pub struct DynoResult {
     pub avg_lambda: f64,
     pub duration: f64,
     pub total_ratio: f64,
-    pub ratio_from_speed: bool,
+    /// Where the overall ratio came from: "ECU gear ratios", "logged road speed" or "your gear ratios".
+    pub ratio_source: &'static str,
     pub gear: Option<i32>,
 }
 
@@ -205,8 +254,14 @@ pub fn calculate(log: &Log, pick: &ChannelPick, pull: &Pull, car: &Vehicle) -> R
     }
     let mass_kg = (car.weight_lbs + car.occupant_lbs) * LBS_TO_KG;
     let circ = car.tire_circ_m();
-    let logged_ratio = if car.use_logged_speed { estimate_total_ratio(log, pick, pull, circ) } else { None };
-    let total_ratio = logged_ratio.unwrap_or(car.gear_ratio(pull.gear) * car.final_drive);
+    let manual = (car.gear_ratio(pull.gear) * car.final_drive, "your gear ratios");
+    let logged = || estimate_total_ratio(log, pick, pull, circ).map(|r| (r, "logged road speed"));
+    let ecu = || car.ecu_total_ratio(pull.gear).map(|r| (r, "ECU gear ratios"));
+    let (total_ratio, ratio_source) = match car.gearing {
+        GearingSource::EcuTune => ecu().or_else(logged).unwrap_or(manual),
+        GearingSource::LoggedSpeed => logged().unwrap_or(manual),
+        GearingSource::Manual => manual,
+    };
     let cd = car.drag_cd;
     let area = car.frontal_area_sqft * SQFT_TO_SQM;
     let factor = car.dyno_type.factor(car.custom_factor);
@@ -399,7 +454,7 @@ pub fn calculate(log: &Log, pick: &ChannelPick, pull: &Pull, car: &Vehicle) -> R
     let grid_end = ((hi - margin) / 25.0).floor() * 25.0;
     let mut res = DynoResult {
         total_ratio,
-        ratio_from_speed: logged_ratio.is_some(),
+        ratio_source,
         gear: pull.gear,
         duration: t_last - t_first,
         peak_boost: f64::NAN,

@@ -1,6 +1,6 @@
 [package]
 name = "dynolens"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 edition = "2021"
 description = "Open-source engine-log viewer, pull finder and virtual dyno (Haltech logs supported today)"
 readme = "README.md"
@@ -22,12 +22,14 @@ cbc = "0.1"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha1 = "0.10"
 md-5 = "0.10"
+sha2 = "0.10"
 zip = { version = "2.2", default-features = false, features = ["deflate", "aes-crypto"] }
 quick-xml = "0.36"
 image = { version = "0.25", default-features = false, features = ["png"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 winit = "0.30"

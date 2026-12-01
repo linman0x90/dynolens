@@ -19,6 +19,21 @@ https://github.com/ImMrTea/NSP_Dyno
 - **ECU settings**: read-only list of the tune saved inside the log, with tables and their axes
   (uses the ECU definition files the vendor's software installs).
 - **CSV export** in the same layout as the vendor's own export.
+- **Dashboard** for a whole folder of logs: reads each log's date and log number from its file name
+  (check all logs, logs from a date on, or logs from a number up), runs a library of checks
+  (opens in Haltech NSP, lean at full throttle, knock, fuel/oil pressure, temperatures, over-rev,
+  battery...) and shows how many logs fail each one. Add your own rule checks, and share them as JSON.
+- **Repair logs Haltech NSP won't open** ("Packet read error"): ECU-stored logs stamp their slower
+  channel groups with a fixed clock offset; DynoLens removes it (and fills a missing date from the
+  file name).
+- **Backups first, always**: before DynoLens changes or overwrites any file it makes a backup (or
+  verifies an existing one by checksum) in a "DynoLens backup" folder, and refuses if it can't. Every
+  changed file gets a "Revert to backup" button (Log info tab, and "Changed files" on the Dashboard).
+- **Log list**: every log in the folder with its date, log number, size, pulls found, highest RPM,
+  highest boost and failed checks; open it in DynoLens or in Haltech NSP from the row.
+- **Knock threshold table**: averages the logged knock signal on the tune's Knock Threshold Table grid
+  and suggests a table a margin (5 dB) above it, ready to copy and paste into NSP.
+- **Open in NSP**: hands the log to Haltech NSP (when installed) the same way as dragging it onto NSP.
 - **AI and script friendly**: a built-in MCP server (`dynolens mcp`) and a JSON command line
   (`dynolens call <tool> '<json>'`). See [AI_TOOLS.md](AI_TOOLS.md).
 
